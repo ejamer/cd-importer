@@ -135,3 +135,23 @@ the cache yet — nothing blocks you from importing an unseen disc from
 the set. `boxsets/*.json` are plain JSON, safe to hand-edit (add a
 `default_cover_url` at the top level if the set only has one cover for
 the whole box, common for budget compilations — see `CLAUDE.md`).
+
+## Audiobooks (`audiobooks.py`)
+
+`~/Audiobooks` is a separate library: `<Series>/<Series> <No.> - <Title>/`,
+one folder per release, `NN Title.mp3` (or `D-NN Title.mp3` for multi-disc
+releases), plus `cover.jpg`. For Big Finish / Doctor Who discs:
+
+```bash
+python3 audiobooks.py plan <bigfinish.com release URL> --series "Doctor Who - <Series>" -o .work/plan.json
+python3 rip_cd.py --root ~/Audiobooks/"Doctor Who - <Series>" --subfolder "" --tracklist-json .work/plan.json
+python3 audiobooks.py fixup "<album folder>" .work/plan.json   # tags, cover, layout, index
+python3 audiobooks.py index                                    # rebuild the index on its own
+```
+
+`fixup` fills in the series, writer, cast, year, blurb and cover from the
+Big Finish page, and normalizes file names and track numbers. Rerunning it
+is safe. `~/Audiobooks/Audiobooks Index.xlsx` is a table of contents
+(series, number, title, writer, cast, year, discs, runtime), rebuilt from
+the tags every time `fixup` runs. Needs `mutagen`, `ffmpeg` and `openpyxl`
+(`pip install --user --break-system-packages openpyxl`).

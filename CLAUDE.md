@@ -112,7 +112,25 @@ python3 rip_cd.py --root ~/Audiobooks --subfolder "" --tracklist-json plan.json 
 
 - `--root` swaps the library root (`MUSIC_ROOT`) for this run and implies
   `--no-manifest` — the manifest describes `~/Music` only. `--subfolder ""`
-  gives the flat `~/Audiobooks/<Title>/Disc N/` layout.
+  rips a multi-disc set to `~/Audiobooks/<Title>/Disc N/`.
+- **Every audiobook rip ends with `audiobooks.py fixup`**, not just Big
+  Finish ones (see the next section for the full key list). It flattens
+  `Disc N/` into `D-NN Title.mp3`, applies the shared tag convention, and
+  rebuilds the index. For non-Big-Finish titles, pass a meta JSON by hand:
+  - TPE1 (`publisher`) = the author, e.g. "J.R.R. Tolkien" or "George
+    Lucas";
+  - TCOM (`writer`) = the dramatist/script writer, e.g. Michael Kilgarriff
+    or Brian Daley;
+  - `cast`, the original production `year`, and a reference `url`
+    (Wikipedia, or the LibriVox catalog page);
+  - `titles` to replace generic track names. Radio drama episodes become
+    "Episode N - <Title>".
+
+  A standalone title (`album` == `series`, e.g. The Hobbit) stays at
+  `~/Audiobooks/<Title>/`. A series of them (Star Wars, H. P. Lovecraft)
+  goes in `<Series>/<Series> NN - <Title>/` or `<Series>/<Series> - <Title>/`.
+  All non-Doctor Who audiobooks were cleaned up this way on 2026-11-14,
+  using `.work/normalize_other.py` as the worked example.
 - Hand-edit the dumped plan before ripping: `genre` → `"Audiobook"` (same
   `TCON` as the pre-existing Star Wars set), and `artist` (album + every
   track) → the author alone. MusicBrainz credits audiobooks/dramatisations
@@ -136,6 +154,102 @@ python3 rip_cd.py --root ~/Audiobooks --subfolder "" --tracklist-json plan.json 
   and then `--dump-tracklist` builds the plan with no TOC check. Always do
   the foreground preview (no `--yes`) before ripping. It re-reads the disc
   and catches this.
+
+## Doctor Who / Big Finish audiobooks (`audiobooks.py`)
+
+The user is working through a stack of Doctor Who audio CDs (mostly Big
+Finish, plus BBC Radio Collection ones; those differ, see the next
+subsection). MusicBrainz is useless for Big Finish: no DiscID matches, at
+best an empty 0-track stub. Don't bother with it. The user names the
+release; Big Finish tracks are unnamed, so titles
+are just `<Title> Track NN`. That makes this a normal checkpoint case, not
+the indie fallback's "ask before ripping": the user naming the disc plus a
+clean preview is the go-ahead.
+
+```
+python3 audiobooks.py plan <bigfinish release URL> --series "Doctor Who - <Series>" \
+    [--number 1.04] [--disc N --discs M] -o .work/<slug>.json
+python3 rip_cd.py --root ~/Audiobooks/"Doctor Who - <Series>" --subfolder "" --tracklist-json .work/<slug>.json      # preview
+python3 rip_cd.py ... --yes                                     # background
+python3 audiobooks.py fixup "<album dir rip_cd printed>" .work/<slug>.json
+```
+
+- Find the release URL by WebSearch (`bigfinish.com releases <title>`).
+  Only the trailing numeric id matters: `/releases/v/x-<id>` resolves even
+  when an old slug 500s or 404s. `plan` prints the Big Finish runtime next
+  to the disc's; compare the two the way you'd compare durations.
+- `--series` / `--number` must match the existing series folder in
+  `~/Audiobooks` (`ls` it). Numbering conventions: Monthly Adventures uses a
+  3-digit `NNN`; series-based ranges (Lost Stories, Eighth Doctor
+  Adventures, Dalek Empire, Companion Chronicles, Destiny of the Doctor)
+  use `S.NN`; Stage Plays and I, Davros use `NN`; Short Trips is
+  `Volume NN` (pass `--number` explicitly whenever Big Finish's own label
+  differs). `plan` turns Big Finish's "1.4" into "1.04". A brand-new series
+  folder is fine, but mention it to the user.
+- `fixup` does what rip_cd can't. It:
+  - moves the album to `~/Audiobooks/<series>/<album>/`;
+  - flattens `Disc N/` folders and names files `NN Title.mp3` (single
+    disc) or `D-NN Title.mp3` (multi-disc), with TRCK `n/total` per disc;
+  - writes the publisher (TPE1), series (TPE2), writer (TCOM), year (TDRC),
+    blurb (TIT3), cast (`COMM:Cast:eng`, "/"-joined) and URL (`COMM::eng`);
+  - saves the Big Finish WebP cover as a real JPEG `cover.jpg` and embeds
+    it as APIC;
+  - rebuilds the index.
+  It's idempotent, so rerun it per disc on a multi-disc release (disc 2
+  rips into `Disc 2/` and gets merged in). rip_cd's "no cover.jpg"
+  warning is expected at the end of these rips, because `fixup` supplies
+  the cover. The import is only unfinished if `fixup` itself warns.
+- **The index is `~/Audiobooks/Audiobooks Index.xlsx`**: one row per
+  release (Doctor Who and spin-offs on sheet 1, every other audiobook on
+  sheet 2), regenerated from tags by a full rescan. `fixup` rebuilds it
+  automatically. After any other change to `~/Audiobooks` (manual edits,
+  non-Big-Finish rips like The Hobbit), run `python3 audiobooks.py index`
+  so it never goes stale. The user keeps it as the reference for which
+  stories they own.
+- The index is written with openpyxl (installed `pip --user`,
+  2026-11-14). The last column is a clickable Big Finish link.
+- When rerunning `fixup` with partial metadata (or `{}`), anything not in
+  the metadata keeps its existing value: cast, URL, blurb, writer, year,
+  album name. A bug once dropped URLs on a bare rerun (fixed and
+  restored). After bulk changes, verify every file, not just the first
+  track of each album.
+- Library normalized 2026-11-14 (54 releases, all now pass the convention
+  above): Sirens of Time/Phantasmagoria numbers fixed (001/002, they had
+  been swapped), DE204X merged into Dalek War Chapter 4 as disc 2, two
+  wrong "Track NN" titles fixed, missing year/cast/blurb/art filled from
+  Big Finish pages. Phantasmagoria's Big Finish page is gone (404); its
+  existing tags are the source of truth.
+
+### BBC Radio Collection (the TV soundtracks)
+
+These *are* on MusicBrainz, with full per-scene tracklists, so they use the
+normal `rip_cd.py --dump-tracklist` path, not `audiobooks.py plan`. Folder:
+`~/Audiobooks/Doctor Who - BBC Radio Collection/Doctor Who - BBC Radio
+Collection - <Title>/`, with no number. Worked examples: `.work/faceless-*`,
+`.work/spacepirates-*` (2026-12-19).
+
+- **DiscID can match the wrong release.** The BBC reused the standalone
+  2-CD pressings inside the *Lost TV Episodes – Collection N* box sets. On
+  *The Space Pirates*, disc 1 auto-matched "Collection Five" disc 13 of 14
+  (2012, artist "Various Artists"). If the match is a box set, find the
+  standalone release: `musicbrainzngs.search_releases(query='"<Title>" AND
+  format:CD')` (the `--list-candidates` text search missed it). Then pin
+  every disc with `--mbid <id> --disc N`, and check the track count and
+  durations match as usual. The standalone release gives the right year,
+  disc numbering (N of 2) and cover from the Cover Art Archive.
+- Hand-edit the plan: `artist` (album and every track) → `"BBC
+  Audiobooks"`, `album` → the series-folder name above, `genre` →
+  `"Audiobook"`. Titles must read `Episode <Word>, <scene>`. Some releases
+  already include it, others list bare scene names (*The Faceless Ones*),
+  so add the prefix at each "Opening Titles" track. Also fix obvious
+  MusicBrainz typos ("Conrol", "Luz") and add the missing space in
+  "Telecine:Foo".
+- Meta JSON for `fixup`: publisher `"BBC Audiobooks"`, writer = the TV
+  serial's writer(s), main cast (the Doctor and companions), year = the
+  CD's release year.
+- Until disc 2 is ripped, `fixup` names and tags disc 1 as a one-disc
+  release ("NN …", disc 1/1). Rerunning `fixup` after disc 2 switches it to
+  `1-NN`/`2-NN` and x/2. This is expected, not a bug.
 
 ## Artist folders & the library manifest
 
